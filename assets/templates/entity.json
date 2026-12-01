@@ -1,0 +1,9 @@
+{
+  "id": "example-entity",
+  "kind": "chat",
+  "name": "Synthetic logical chat",
+  "links": [
+    "agent:example-agent",
+    "project:example-project"
+  ]
+}

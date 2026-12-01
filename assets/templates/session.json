@@ -1,0 +1,15 @@
+{
+  "id": "session-example",
+  "chat_id": "demo-chat",
+  "platform": "unknown",
+  "model": "unknown",
+  "coverage": "partial",
+  "source_refs": [],
+  "record_ids": [],
+  "omissions": [
+    "history not supplied"
+  ],
+  "created_at": "2026-01-01T00:00:00Z",
+  "base_revision": "replace-with-verified-head",
+  "conversation_id": null
+}

@@ -15,9 +15,12 @@ Portable AI identity, memory, context and continuity skill.
 ## Getting started (synthetic test only)
 
 Read [SKILL.md](SKILL.md), [architecture](references/architecture.md), [storage contract](references/storage.md) and [security](SECURITY.md).
-Python 3.10+ standard library only for the reference CLI. See [usage](references/cli.md) and run `python -m unittest discover -s tests -v`.
+Canonical memory records are Markdown with JSON frontmatter; metadata and session batches use JSON. Python 3.10+ standard library only for the reference CLI. See [usage](references/cli.md) and run `python -m unittest discover -s tests -v`.
 Use an entirely separate, explicitly approved private repository or local directory for any future real workspace. Never commit personal data here.
 
 A skill cannot grant itself tool permissions, observe every chat, automatically execute on window close, recover hidden state, or guarantee identical model behavior. Direct GitHub writes and Drive archiving depend on host authorization and successful verification.
 
-Version: 0.1.0-alpha. License: not selected; no license grant is implied.
+Version: 0.2.0-alpha. License: not selected; no license grant is implied.
+
+## Packaging
+Run `python scripts/package_skill.py --out /tmp/data-tree-gpt.zip` to create the standalone skill package containing only reviewed generic files. Never package a private workspace. See [host compatibility](references/compatibility.md).

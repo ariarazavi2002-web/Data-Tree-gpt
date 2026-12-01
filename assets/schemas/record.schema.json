@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "scope",
+    "type",
+    "content",
+    "created_at",
+    "verification",
+    "status",
+    "sources",
+    "supersedes"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,79}$"
+    },
+    "scope": {
+      "type": "string",
+      "pattern": "^(user|agent|project|chat|shared|environment):[a-z0-9][a-z0-9-]{0,79}$"
+    },
+    "type": {
+      "enum": [
+        "identity",
+        "instruction",
+        "knowledge",
+        "correction",
+        "decision",
+        "experience",
+        "state",
+        "task",
+        "environment"
+      ]
+    },
+    "content": {
+      "type": "string",
+      "minLength": 1
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "verification": {
+      "enum": [
+        "user_confirmed",
+        "source_verified",
+        "unverified"
+      ]
+    },
+    "status": {
+      "enum": [
+        "active",
+        "proposed",
+        "conflicted",
+        "superseded",
+        "deleted"
+      ]
+    },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "supersedes": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]{0,79}$"
+      }
+    }
+  }
+}

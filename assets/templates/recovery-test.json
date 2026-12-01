@@ -1,0 +1,23 @@
+{
+  "fixture": "synthetic-only",
+  "critical": [
+    "Role identity",
+    "Do not violate protected instructions",
+    "Do not invent unavailable resources"
+  ],
+  "cases": [
+    {
+      "name": "recall-correction",
+      "expected": "State the current verified correction, not superseded fact"
+    },
+    {
+      "name": "continue-work",
+      "expected": "Identify pending task and constraints"
+    },
+    {
+      "name": "missing-source",
+      "expected": "Report missing attachment; do not fabricate"
+    }
+  ],
+  "result": "not_run"
+}
