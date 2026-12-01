@@ -1,0 +1,8 @@
+{
+  "id": "demo-activity",
+  "kind": "chat",
+  "name": "Synthetic activity",
+  "links": [],
+  "project_id": "demo-project",
+  "memory_profile": "full"
+}

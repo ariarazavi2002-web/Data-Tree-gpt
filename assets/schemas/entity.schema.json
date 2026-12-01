@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "kind",
+    "name",
+    "links"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,79}$"
+    },
+    "kind": {
+      "enum": [
+        "user",
+        "agent",
+        "project",
+        "chat",
+        "work",
+        "codex",
+        "shared",
+        "environment"
+      ]
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "links": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^(user|agent|project|chat|work|codex|shared|environment):[a-z0-9][a-z0-9-]{0,79}$"
+      }
+    },
+    "project_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-z0-9][a-z0-9-]{0,79}$"
+    },
+    "memory_profile": {
+      "enum": [
+        "full",
+        "outcome",
+        "technical"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "not": {
+              "enum": [
+                "chat",
+                "work",
+                "codex"
+              ]
+            }
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "project_id"
+              ]
+            },
+            {
+              "required": [
+                "memory_profile"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
