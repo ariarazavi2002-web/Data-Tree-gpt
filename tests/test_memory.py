@@ -1,0 +1,101 @@
+import json
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from scripts import memory as m
+
+class MemoryTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+        self.root = self.base / "workspace"
+        m.init(self.root, "demo")
+        m.add_entity(self.root, {"id":"chat-a","kind":"chat","name":"Synthetic","links":[]})
+        m.add_entity(self.root, {"id":"chat-b","kind":"chat","name":"Other","links":[]})
+
+    def record(self, **kw):
+        r = {"id":"record-a","scope":"chat:chat-a","type":"state","content":"Synthetic task",
+             "created_at":"2026-01-01T00:00:00Z","verification":"user_confirmed",
+             "status":"active","sources":["synthetic"],"supersedes":[]}
+        r.update(kw)
+        return r
+
+    def test_roundtrip(self):
+        m.save(self.root, self.record())
+        self.assertEqual(m.load(self.root, ["chat:chat-a"])["records"], [self.record()])
+        out = self.base / "recover.md"
+        m.recover(self.root, ["chat:chat-a"], out)
+        self.assertIn("Synthetic task", out.read_text())
+        z = self.base / "backup.zip"
+        self.assertTrue(m.backup(self.root, z)["verified"])
+        self.assertTrue(m.verify(z)["verified"])
+
+    def test_isolation(self):
+        m.save(self.root, self.record())
+        self.assertEqual(m.load(self.root, ["chat:chat-b"])["records"], [])
+
+    def test_no_overwrite(self):
+        m.save(self.root, self.record())
+        with self.assertRaises(ValueError):
+            m.save(self.root, self.record(content="Different"))
+        with self.assertRaises(ValueError):
+            m.init(self.root, "other")
+
+    def test_unverified(self):
+        with self.assertRaises(ValueError):
+            m.save(self.root, self.record(verification="unverified"))
+        m.save(self.root, self.record(verification="unverified", status="proposed"))
+        self.assertEqual(m.load(self.root, ["chat:chat-a"])["records"], [])
+
+    def test_protected(self):
+        with self.assertRaises(ValueError):
+            m.save(self.root, self.record(type="instruction", verification="source_verified"))
+
+    def test_supersession(self):
+        m.save(self.root, self.record())
+        newer = self.record(id="record-b",content="Changed",supersedes=["record-a"])
+        m.save(self.root, newer)
+        self.assertEqual(m.load(self.root, ["chat:chat-a"])["records"], [newer])
+
+    def test_conflict(self):
+        m.save(self.root, self.record())
+        m.save(self.root, self.record(id="record-b",content="Changed",supersedes=["record-a"]))
+        with self.assertRaises(ValueError):
+            m.save(self.root, self.record(id="record-c",content="Alternative",supersedes=["record-a"]))
+
+    def test_cross_scope(self):
+        m.save(self.root, self.record())
+        with self.assertRaises(ValueError):
+            m.save(self.root, self.record(id="record-b",scope="chat:chat-b",supersedes=["record-a"]))
+
+    def test_deletion(self):
+        m.save(self.root, self.record())
+        m.save(self.root, self.record(id="record-b",content="Correction",supersedes=["record-a"]))
+        m.save(self.root, self.record(id="record-c",content="Deletion marker",status="deleted",supersedes=["record-a"]))
+        self.assertEqual(m.load(self.root, ["chat:chat-a"])["records"], [])
+
+    def test_invalid_path(self):
+        with self.assertRaises(ValueError):
+            m.save(self.root, self.record(id="../bad"))
+        with self.assertRaises(ValueError):
+            m.recover(self.root, ["chat:chat-a"], self.root / "output.md")
+
+    def test_zip_traversal(self):
+        z = self.base / "unsafe.zip"
+        with zipfile.ZipFile(z, "w") as f:
+            f.writestr("../outside", "bad")
+        with self.assertRaises(ValueError):
+            m.verify(z)
+
+    def test_tampered_zip(self):
+        z = self.base / "tampered.zip"
+        with zipfile.ZipFile(z, "w") as f:
+            f.writestr("workspace.json", "{}")
+            f.writestr("manifest.json", json.dumps({"schema_version":"1.0","files":{"workspace.json":"wrong"}}))
+        with self.assertRaises(ValueError):
+            m.verify(z)
+
+if __name__ == "__main__":
+    unittest.main()

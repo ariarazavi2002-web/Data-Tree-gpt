@@ -1,0 +1,10 @@
+{
+  "id": "session-example",
+  "chat_id": "demo-chat",
+  "platform": "unknown",
+  "model": "unknown",
+  "coverage": "partial",
+  "source_refs": [],
+  "record_ids": [],
+  "omissions": []
+}
