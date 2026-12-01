@@ -10,7 +10,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
-VERSION = "1.0"
+VERSION = "2.0"
 KINDS = {"user", "agent", "project", "chat", "shared", "environment"}
 TYPES = {"identity", "instruction", "knowledge", "correction", "decision",
          "experience", "state", "task", "environment"}
@@ -45,6 +45,31 @@ def read(path):
 def encode(obj):
     return (json.dumps(obj, ensure_ascii=False, indent=2, sort_keys=True, allow_nan=False) + "\n").encode()
 
+def record_path(record):
+    kind, owner = scope(record["scope"])
+    return f"memory/{kind}/{owner}/{ident(record['id'])}.md"
+
+def encode_record(record):
+    meta = {k: v for k, v in record.items() if k != "content"}
+    return ("---\n" + json.dumps(meta, ensure_ascii=False, sort_keys=True, allow_nan=False) +
+            "\n---\n" + record["content"]).encode("utf-8")
+
+def read_record(path):
+    require(path.is_file() and not path.is_symlink(), "Unsafe record")
+    raw = path.read_bytes().decode("utf-8")
+    require(raw.startswith("---\n"), "Missing frontmatter")
+    header, sep, body = raw[4:].partition("\n---\n")
+    require(bool(sep), "Invalid frontmatter")
+    def pairs(items):
+        obj = {}
+        for key, value in items:
+            require(key not in obj, "Duplicate frontmatter key")
+            obj[key] = value
+        return obj
+    meta = json.loads(header, object_pairs_hook=pairs)
+    require(isinstance(meta, dict) and "content" not in meta, "Invalid frontmatter")
+    return {**meta, "content": body}
+
 def new_file(path, data):
     require(not path.exists() and not path.is_symlink(), f"Refusing overwrite: {path}")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -75,7 +100,7 @@ def init(root, wid):
     require(not any(p.is_symlink() for p in root.parents), "Symlink ancestor")
     root.mkdir(parents=True)
     new_file(root / "workspace.json", encode({"schema_version": VERSION, "workspace_id": wid,
-                                             "skill_version": "0.1.0-alpha", "purpose": "memory-workspace"}))
+                                             "skill_version": "0.2.0-alpha", "purpose": "memory-workspace"}))
     for name in ("entities", "memory", "sessions", "proposals", "archive-index"):
         (root / name).mkdir()
 
@@ -125,6 +150,9 @@ def validate_graph(entities, records):
         for old in r["supersedes"]:
             require(old in records, "Missing superseded record")
             require(records[old]["scope"] == r["scope"], "Cross-scope supersession")
+            if records[old]["type"] in {"identity", "instruction"} and r["status"] in {"active", "deleted"}:
+                require(r["verification"] == "user_confirmed", "Protected target needs user approval")
+                require(r["status"] == "deleted" or r["type"] == records[old]["type"], "Protected target type mismatch")
             require(datetime.fromisoformat(r["created_at"].replace("Z", "+00:00")) >=
                     datetime.fromisoformat(records[old]["created_at"].replace("Z", "+00:00")), "Backdated supersession")
     visited, visiting = set(), set()
@@ -166,12 +194,74 @@ def inspect(root):
             require(rel == f"entities/{kind}/{name}.json" and key not in entities, "Entity path mismatch")
             entities[key] = e
         elif rel.startswith("memory/"):
-            r = read(path)
+            r = read_record(path)
             validate_record(r)
-            require(rel == f"memory/{r['id']}.json" and r["id"] not in records, "Record path mismatch")
+            require(rel == record_path(r) and r["id"] not in records, "Record path mismatch")
             records[r["id"]] = r
     validate_graph(entities, records)
+    for rel, path in paths.items():
+        if rel.startswith("sessions/"):
+            session = read(path)
+            validate_session(session, entities, records)
+            require(rel == session_path(session), "Session path mismatch")
     return meta, entities, records
+
+def session_path(session):
+    return f"sessions/{ident(session['chat_id'])}/{ident(session['id'])}.json"
+
+def validate_session(session, entities, records):
+    fields = {"id", "chat_id", "platform", "model", "coverage", "source_refs", "record_ids",
+              "omissions", "created_at", "base_revision", "conversation_id"}
+    require(isinstance(session, dict) and set(session) == fields, "Invalid session fields")
+    ident(session["id"])
+    require("chat:" + ident(session["chat_id"]) in entities, "Unknown chat")
+    require(session["coverage"] in {"partial", "complete-export", "unknown"}, "Invalid coverage")
+    for key in ("platform", "model", "base_revision"):
+        require(isinstance(session[key], str) and bool(session[key].strip()), "Missing session metadata")
+    require(session["conversation_id"] is None or isinstance(session["conversation_id"], str),
+            "Invalid platform conversation ID")
+    require(datetime.fromisoformat(session["created_at"].replace("Z", "+00:00")).tzinfo is not None,
+            "Session timestamp needs timezone")
+    for key in ("source_refs", "record_ids", "omissions"):
+        require(isinstance(session[key], list) and all(isinstance(x, str) and x.strip() for x in session[key]),
+                "Invalid session list")
+    require(len(set(session["record_ids"])) == len(session["record_ids"]), "Duplicate session records")
+    require(all(x in records for x in session["record_ids"]), "Missing session record")
+    if session["coverage"] == "complete-export":
+        require(bool(session["source_refs"]) and not session["omissions"], "Complete export requires evidence")
+
+def plan_session(root, package, allowed_scopes, revision, out):
+    """Validate an entire session and emit an immutable proposed file set; do not write workspace."""
+    meta, entities, records = inspect(root)
+    require(isinstance(package, dict) and set(package) == {"session", "records"}, "Invalid package")
+    require(isinstance(package["records"], list), "Records must be a list")
+    session = package["session"]
+    require(isinstance(session, dict) and session.get("base_revision") == revision, "Base revision mismatch")
+    require(bool(allowed_scopes) and all(s in entities for s in allowed_scopes), "Unknown allowed scope")
+    require("chat:" + ident(session["chat_id"]) in allowed_scopes, "Chat scope not authorized")
+    files, ids = {}, []
+    for record in package["records"]:
+        validate_record(record)
+        require(record["scope"] in allowed_scopes, "Scope not authorized")
+        require(record["id"] not in records, "Duplicate record ID")
+        require(not any(r["scope"] == record["scope"] and r["type"] == record["type"] and
+                        r["content"] == record["content"] and r["status"] == record["status"]
+                        for r in records.values()), "Duplicate content")
+        records[record["id"]] = record
+        ids.append(record["id"])
+        files[record_path(record)] = encode_record(record).decode()
+    require(set(session["record_ids"]) == set(ids), "Session record IDs do not match batch")
+    validate_graph(entities, records)
+    validate_session(session, entities, records)
+    files[session_path(session)] = encode(session).decode()
+    existing = safe_tree(root)
+    require(not set(files) & set(existing), "Plan would overwrite existing file")
+    plan = {"schema_version": VERSION, "workspace_id": meta["workspace_id"],
+            "base_revision": revision, "allowed_scopes": sorted(set(allowed_scopes)),
+            "files": files, "sha256": {p: digest(t.encode()) for p, t in files.items()},
+            "status": "unsaved-proposal"}
+    new_file(outside(root, out), encode(plan))
+    return {"planned": len(files), "status": "unsaved-proposal", "output": str(out)}
 
 def add_entity(root, entity):
     _, entities, records = inspect(root)
@@ -191,8 +281,9 @@ def save(root, record):
             "Duplicate content")
     records[record["id"]] = record
     validate_graph(entities, records)
-    new_file(Path(root) / "memory" / (record["id"] + ".json"), encode(record))
-    require(read(Path(root) / "memory" / (record["id"] + ".json")) == record, "Readback failed")
+    target = Path(root) / record_path(record)
+    new_file(target, encode_record(record))
+    require(read_record(target) == record, "Readback failed")
 
 def load(root, scopes):
     meta, entities, records = inspect(root)
@@ -284,20 +375,55 @@ def verify(path):
             require(digest(z.read(n)) == h, "Hash mismatch: " + n)
         return {"verified": True, "files": len(m["files"]), "note": "Integrity only, not authenticity or encryption"}
 
+def restore_snapshot(archive, destination):
+    """Restore only to a new directory, verifying hash and structural integrity before publication."""
+    dest = Path(destination)
+    require(not dest.exists() and not dest.is_symlink(), "Restore destination already exists")
+    require(dest.parent.is_dir() and not any(p.is_symlink() for p in dest.parents), "Unsafe destination parent")
+    verify(archive)
+    import shutil
+    stage = Path(tempfile.mkdtemp(prefix=".data-tree-restore-", dir=dest.parent))
+    try:
+        with zipfile.ZipFile(archive) as z:
+            # Revalidate the same open archive before writing, including paths and hashes.
+            manifest = json.loads(z.read("manifest.json"))["files"]
+            names = [i.filename for i in z.infolist()]
+            require(len(names) == len(set(names)) and set(names) == set(manifest) | {"manifest.json"}, "Archive changed")
+            require(sum(i.file_size for i in z.infolist()) <= MAX_BYTES + 1024 * 1024, "Archive too large")
+            for rel, expected in manifest.items():
+                require(rel != "manifest.json" and not PurePosixPath(rel).is_absolute() and
+                        "\\" not in rel and ":" not in rel and
+                        all(p not in {"", ".", "..", ".git"} for p in rel.split("/")), "Unsafe restore path")
+                info = z.getinfo(rel)
+                require(not info.is_dir() and ((info.external_attr >> 16) & 0o170000) != 0o120000, "Unsafe entry")
+                data = z.read(rel)
+                require(digest(data) == expected, "Hash mismatch")
+                new_file(stage / rel, data)
+        inspect(stage)
+        require(not dest.exists() and not dest.is_symlink(), "Destination appeared during restore")
+        # Single-writer contract: caller must exclusively control destination parent.
+        stage.rename(dest)
+        return {"restored": str(dest), "structural_validation": True}
+    finally:
+        if stage.exists():
+            shutil.rmtree(stage)
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
-    for cmd in ("init", "entity", "save", "audit", "load", "recover", "backup", "verify"):
+    for cmd in ("init", "entity", "save", "audit", "load", "recover", "backup", "verify", "plan-session", "restore-snapshot"):
         p = sub.add_parser(cmd)
         p.add_argument("root")
         if cmd == "init":
             p.add_argument("--id", required=True)
-        if cmd in {"entity", "save"}:
+        if cmd in {"entity", "save", "plan-session"}:
             p.add_argument("input")
-        if cmd in {"load", "recover"}:
+        if cmd in {"load", "recover", "plan-session"}:
             p.add_argument("--scope", action="append", required=True)
-        if cmd in {"recover", "backup"}:
+        if cmd in {"recover", "backup", "plan-session", "restore-snapshot"}:
             p.add_argument("--out", required=True)
+        if cmd == "plan-session":
+            p.add_argument("--revision", required=True)
     args = parser.parse_args(argv)
     try:
         if args.cmd == "init":
@@ -319,6 +445,10 @@ def main(argv=None):
             result = {"generated": args.out}
         elif args.cmd == "backup":
             result = backup(args.root, args.out)
+        elif args.cmd == "plan-session":
+            result = plan_session(args.root, read(Path(args.input)), args.scope, args.revision, args.out)
+        elif args.cmd == "restore-snapshot":
+            result = restore_snapshot(args.root, args.out)
         else:
             result = verify(args.root)
         print(json.dumps(result, ensure_ascii=False, indent=2))

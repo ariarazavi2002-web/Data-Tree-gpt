@@ -93,9 +93,53 @@ class MemoryTests(unittest.TestCase):
         z = self.base / "tampered.zip"
         with zipfile.ZipFile(z, "w") as f:
             f.writestr("workspace.json", "{}")
-            f.writestr("manifest.json", json.dumps({"schema_version":"1.0","files":{"workspace.json":"wrong"}}))
+            f.writestr("manifest.json", json.dumps({"schema_version":"2.0","files":{"workspace.json":"wrong"}}))
         with self.assertRaises(ValueError):
             m.verify(z)
+
+    def test_markdown_tree(self):
+        record = self.record(content="Line one\n\n# Markdown\nPersian: آزمون")
+        m.save(self.root, record)
+        path = self.root / "memory/chat/chat-a/record-a.md"
+        self.assertEqual(m.read_record(path), record)
+        self.assertIn("# Markdown", path.read_text())
+
+    def test_protected_supersession(self):
+        m.save(self.root, self.record(type="identity"))
+        with self.assertRaises(ValueError):
+            m.save(self.root, self.record(id="record-b",content="Change",supersedes=["record-a"],
+                                          verification="source_verified"))
+
+    def test_session_plan(self):
+        record = self.record()
+        session = {"id":"session-a","chat_id":"chat-a","platform":"synthetic","model":"unknown",
+                   "coverage":"partial","source_refs":["fixture"],"record_ids":["record-a"],
+                   "omissions":["unavailable history"],"created_at":"2026-01-01T00:00:00Z",
+                   "base_revision":"abc","conversation_id":None}
+        package = {"session":session,"records":[record]}
+        out = self.base / "plan.json"
+        with self.assertRaises(ValueError):
+            m.plan_session(self.root,package,["chat:chat-b"],"abc",out)
+        with self.assertRaises(ValueError):
+            m.plan_session(self.root,package,["chat:chat-a"],"stale",out)
+        result = m.plan_session(self.root,package,["chat:chat-a"],"abc",out)
+        self.assertEqual(result["planned"],2)
+        self.assertEqual(m.inspect(self.root)[2],{})
+        plan = json.loads(out.read_text())
+        for rel, body in plan["files"].items():
+            self.assertEqual(m.digest(body.encode()),plan["sha256"][rel])
+            m.new_file(self.root / rel,body.encode())
+        self.assertEqual(m.load(self.root,["chat:chat-a"])["records"],[record])
+
+    def test_snapshot_restore(self):
+        m.save(self.root,self.record())
+        z = self.base / "backup.zip"
+        m.backup(self.root,z)
+        dest = self.base / "restored"
+        m.restore_snapshot(z,dest)
+        self.assertEqual(m.load(dest,["chat:chat-a"])["records"],[self.record()])
+        with self.assertRaises(ValueError):
+            m.restore_snapshot(z,dest)
 
 if __name__ == "__main__":
     unittest.main()
