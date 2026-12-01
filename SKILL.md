@@ -24,7 +24,7 @@ Version 0.2.0-alpha. Read only the relevant reference before acting.
 | /backup, /restore, /handoff | references/recovery.md |
 | /audit, /status, /diff | references/audit.md |
 
-Read references/storage.md for every write. For GitHub or archive actions also read references/github-adapter.md or references/archive-adapter.md. For portable recovery use references/recovery.md. Read SECURITY.md before first use. For local execution see references/cli.md.
+Read references/commands.md for operation receipts and references/storage.md for every write. For GitHub or archive actions also read references/github-adapter.md or references/archive-adapter.md. For portable recovery use references/recovery.md. Read SECURITY.md before first use. For local execution see references/cli.md.
 
 ## Session workflow
 1. Identify scope and available tools. Load the latest workspace manifest and selected memory index; avoid loading unrelated records.

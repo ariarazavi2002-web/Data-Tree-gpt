@@ -141,5 +141,24 @@ class MemoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             m.restore_snapshot(z,dest)
 
+    def test_progressive_recall(self):
+        self.save_fixture_for_recall()
+        result = m.recall(self.root,["chat:chat-a"],"design",10000)
+        self.assertEqual({r["id"] for r in result["records"]},{"record-a","record-b"})
+        self.assertIn("record-c",result["retrieval"]["omitted_ids"])
+        tiny = m.recall(self.root,["chat:chat-a"],"design",1)
+        self.assertTrue(tiny["retrieval"]["core_over_budget"])
+        self.assertEqual([r["id"] for r in tiny["records"]],["record-a"])
+
+    def save_fixture_for_recall(self):
+        m.save(self.root,self.record())
+        m.save(self.root,self.record(id="record-b",type="knowledge",content="Design reference"))
+        m.save(self.root,self.record(id="record-c",type="knowledge",content="Unrelated recipe"))
+
+    def test_unexpected_file_rejected(self):
+        (self.root / ".env").write_text("synthetic-not-a-secret")
+        with self.assertRaises(ValueError):
+            m.backup(self.root,self.base / "unsafe-backup.zip")
+
 if __name__ == "__main__":
     unittest.main()

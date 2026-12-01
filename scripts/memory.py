@@ -88,7 +88,17 @@ def safe_tree(root):
         require(not p.is_symlink(), f"Symlink: {rel}")
         if p.is_file():
             require(p.stat().st_size <= MAX_BYTES, "File too large")
-            result[rel.as_posix()] = p
+            name = rel.as_posix()
+            allowed = (
+                name in {"workspace.json", "README.md", ".gitignore"} or
+                (rel.parts[0] in {"entities", "sessions", "proposals", "archive-index"} and
+                 p.suffix == ".json") or
+                (rel.parts[0] == "memory" and p.suffix == ".md")
+            )
+            require(allowed, "Unexpected workspace file; review before capture: " + name)
+            require(not any(part.startswith(".") for part in rel.parts) or name == ".gitignore",
+                    "Hidden workspace data is forbidden")
+            result[name] = p
         else:
             require(p.is_dir(), "Unsupported filesystem entry")
     return result
@@ -309,6 +319,34 @@ def load(root, scopes):
     return {"workspace_id": meta["workspace_id"], "scopes": list(scopes),
             "entities": [entities[s] for s in scopes], "records": selected}
 
+def recall(root, scopes, query, budget):
+    """Bounded task retrieval. Core records are never silently truncated."""
+    require(isinstance(budget, int) and budget > 0, "Budget must be positive")
+    data = load(root, scopes)
+    terms = {t.casefold() for t in re.findall(r"\w+", query) if len(t) > 1}
+    core_types = {"identity", "instruction", "correction", "state", "task"}
+    core = [r for r in data["records"] if r["type"] in core_types]
+    optional = [r for r in data["records"] if r["type"] not in core_types]
+    def score(record):
+        words = set(re.findall(r"\w+", record["content"].casefold()))
+        return len(terms & words)
+    optional.sort(key=lambda r: (-score(r), r["id"]))
+    result = {**data, "records": core[:]}
+    result["retrieval"] = {"method": "keyword", "budget_chars": budget, "omitted_ids": [],
+                           "core_over_budget": False}
+    used = len(json.dumps(core,ensure_ascii=False))
+    if used > budget:
+        result["retrieval"]["core_over_budget"] = True
+    for r in optional:
+        cost = len(json.dumps(r,ensure_ascii=False)) + 2
+        if (not terms or score(r)) and used + cost <= budget:
+            result["records"].append(r)
+            used += cost
+        else:
+            result["retrieval"]["omitted_ids"].append(r["id"])
+    result["retrieval"]["record_chars"] = used
+    return result
+
 def outside(root, out):
     out = Path(out)
     require(not out.is_symlink() and not any(p.is_symlink() for p in out.parents), "Unsafe output")
@@ -411,19 +449,22 @@ def restore_snapshot(archive, destination):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
-    for cmd in ("init", "entity", "save", "audit", "load", "recover", "backup", "verify", "plan-session", "restore-snapshot"):
+    for cmd in ("init", "entity", "save", "audit", "load", "recover", "backup", "verify", "plan-session", "restore-snapshot", "recall"):
         p = sub.add_parser(cmd)
         p.add_argument("root")
         if cmd == "init":
             p.add_argument("--id", required=True)
         if cmd in {"entity", "save", "plan-session"}:
             p.add_argument("input")
-        if cmd in {"load", "recover", "plan-session"}:
+        if cmd in {"load", "recover", "plan-session", "recall"}:
             p.add_argument("--scope", action="append", required=True)
         if cmd in {"recover", "backup", "plan-session", "restore-snapshot"}:
             p.add_argument("--out", required=True)
         if cmd == "plan-session":
             p.add_argument("--revision", required=True)
+        if cmd == "recall":
+            p.add_argument("--query", required=True)
+            p.add_argument("--budget-chars", type=int, default=16000)
     args = parser.parse_args(argv)
     try:
         if args.cmd == "init":
@@ -440,6 +481,8 @@ def main(argv=None):
             result = {"structural_validation": True, "entities": len(e), "records": len(r)}
         elif args.cmd == "load":
             result = load(args.root, args.scope)
+        elif args.cmd == "recall":
+            result = recall(args.root, args.scope, args.query, args.budget_chars)
         elif args.cmd == "recover":
             recover(args.root, args.scope, args.out)
             result = {"generated": args.out}
