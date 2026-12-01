@@ -10,8 +10,15 @@ import zipfile
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
-VERSION = "2.0"
-KINDS = {"user", "agent", "project", "chat", "shared", "environment"}
+VERSION = "3.0"
+ACTIVITIES = {"chat": "chats", "work": "work", "codex": "codex"}
+PROFILES = {"chat": "full", "work": "outcome", "codex": "technical"}
+PROFILE_RULES = {
+    "full": {"history": "all-accessible", "focus": ["identity", "personality", "training", "corrections", "context", "knowledge", "decisions", "state"]},
+    "outcome": {"history": "selective", "focus": ["research", "sources", "findings", "deliverables", "decisions", "state"]},
+    "technical": {"history": "selective", "focus": ["architecture", "technical-decisions", "code-references", "tests", "blockers", "state"]},
+}
+KINDS = {"user", "agent", "project", "shared", "environment"} | set(ACTIVITIES)
 TYPES = {"identity", "instruction", "knowledge", "correction", "decision",
          "experience", "state", "task", "environment"}
 STATES = {"active", "proposed", "conflicted", "superseded", "deleted"}
@@ -45,9 +52,55 @@ def read(path):
 def encode(obj):
     return (json.dumps(obj, ensure_ascii=False, indent=2, sort_keys=True, allow_nan=False) + "\n").encode()
 
-def record_path(record):
-    kind, owner = scope(record["scope"])
-    return f"memory/{kind}/{owner}/{ident(record['id'])}.md"
+def entity_base(e):
+    kind, owner = scope(e["kind"] + ":" + e["id"])
+    if kind == "project":
+        return f"projects/{owner}"
+    if kind in ACTIVITIES:
+        parent = e.get("project_id")
+        base = f"projects/{ident(parent)}" if parent is not None else "standalone"
+        return f"{base}/{ACTIVITIES[kind]}/{owner}"
+    return f"entities/{kind}/{owner}"
+
+def entity_path(e):
+    return entity_base(e) + "/entity.json"
+
+def record_path(record, entities):
+    require(record["scope"] in entities, "Unknown record owner")
+    return f"{entity_base(entities[record['scope']])}/memory/{record['type']}/{ident(record['id'])}.md"
+
+def profile(e):
+    require(e["kind"] in ACTIVITIES, "Not an activity")
+    return e.get("memory_profile", PROFILES[e["kind"]])
+
+def related_scopes(key, entities):
+    require(key in entities, "Unknown entity")
+    e = entities[key]
+    result = {key}
+    if e["kind"] in ACTIVITIES and e.get("project_id") is not None:
+        result.add("project:" + e["project_id"])
+    # A linked entity is a candidate, never an authorization. No sibling inheritance.
+    result.update(link for link in e["links"] if scope(link)[0] in {"user", "agent", "shared", "environment"})
+    return result
+
+def activity_scopes(key, entities, allowed):
+    require(key in entities and entities[key]["kind"] in ACTIVITIES, "Unknown activity")
+    require(key in allowed and all(s in entities for s in allowed), "Missing authorized activity")
+    permitted = related_scopes(key, entities)
+    # The project is inherited when explicitly authorized, but never its other members.
+    return [key] + sorted((permitted & set(allowed)) - {key})
+
+def project_scopes(pid, entities, allowed):
+    key = "project:" + ident(pid)
+    require(key in entities and key in allowed, "Project not authorized")
+    members = sorted(k for k,e in entities.items() if e["kind"] in ACTIVITIES and e.get("project_id") == pid)
+    required = {key, *members}
+    require(required <= set(allowed), "Full project recovery requires authorization for every member")
+    require(all(s in entities for s in allowed), "Unknown authorized scope")
+    related = set(required)
+    for k in required:
+        related.update(related_scopes(k, entities))
+    return [key] + members + sorted((related & set(allowed)) - required)
 
 def encode_record(record):
     meta = {k: v for k, v in record.items() if k != "content"}
@@ -91,9 +144,9 @@ def safe_tree(root):
             name = rel.as_posix()
             allowed = (
                 name in {"workspace.json", "README.md", ".gitignore"} or
-                (rel.parts[0] in {"entities", "sessions", "proposals", "archive-index"} and
-                 p.suffix == ".json") or
-                (rel.parts[0] == "memory" and p.suffix == ".md")
+                (rel.parts[0] in {"entities", "projects", "standalone"} and
+                 p.suffix in {".json", ".md"}) or
+                (rel.parts[0] in {"proposals", "archive-index"} and p.suffix == ".json")
             )
             require(allowed, "Unexpected workspace file; review before capture: " + name)
             require(not any(part.startswith(".") for part in rel.parts) or name == ".gitignore",
@@ -110,13 +163,20 @@ def init(root, wid):
     require(not any(p.is_symlink() for p in root.parents), "Symlink ancestor")
     root.mkdir(parents=True)
     new_file(root / "workspace.json", encode({"schema_version": VERSION, "workspace_id": wid,
-                                             "skill_version": "0.2.0-alpha", "purpose": "memory-workspace"}))
-    for name in ("entities", "memory", "sessions", "proposals", "archive-index"):
+                                             "skill_version": "0.3.0-alpha", "purpose": "memory-workspace"}))
+    for name in ("entities", "projects", "standalone", "proposals", "archive-index"):
         (root / name).mkdir()
 
 def validate_entity(e):
     require(isinstance(e, dict), "Entity must be object")
-    require(set(e) == {"id", "kind", "name", "links"}, "Invalid entity fields")
+    required = {"id", "kind", "name", "links"}
+    require(required <= set(e) <= required | {"project_id", "memory_profile"}, "Invalid entity fields")
+    if e["kind"] in ACTIVITIES:
+        if e.get("project_id") is not None:
+            ident(e["project_id"])
+        require(profile(e) in PROFILE_RULES, "Invalid memory profile")
+    else:
+        require(not ({"project_id", "memory_profile"} & set(e)), "Only activities have project/profile")
     key = e["kind"] + ":" + ident(e["id"])
     scope(key)
     require(isinstance(e["name"], str) and bool(e["name"].strip()), "Missing entity name")
@@ -155,6 +215,18 @@ def validate_record(r):
 def validate_graph(entities, records):
     for e in entities.values():
         require(all(x in entities for x in e["links"]), "Missing linked entity")
+        if e["kind"] in ACTIVITIES:
+            parent = e.get("project_id")
+            if parent is not None:
+                require("project:" + parent in entities, "Missing parent project")
+            for link in e["links"]:
+                kind, name = scope(link)
+                require(kind not in ACTIVITIES, "Use a handoff instead of linking peer activities")
+                if kind == "project":
+                    require(name == parent, "Cross-project link")
+        else:
+            require(all(scope(x)[0] not in set(ACTIVITIES) | {"project"} for x in e["links"]),
+                    "Global/project entity links may only reference global entities")
     for r in records.values():
         require(r["scope"] in entities, "Missing record scope")
         for old in r["supersedes"]:
@@ -196,47 +268,100 @@ def inspect(root):
             "Unsupported workspace")
     ident(meta.get("workspace_id"))
     entities, records = {}, {}
-    for rel, path in paths.items():
-        if rel.startswith("entities/"):
+    domain = {rel: path for rel, path in paths.items()
+              if rel.split("/")[0] in {"entities", "projects", "standalone"}}
+    consumed = set()
+    for rel, path in domain.items():
+        if path.name == "entity.json":
             e = read(path)
             key = validate_entity(e)
-            kind, name = scope(key)
-            require(rel == f"entities/{kind}/{name}.json" and key not in entities, "Entity path mismatch")
+            require(rel == entity_path(e) and key not in entities, "Entity path mismatch or duplicate ID")
             entities[key] = e
-        elif rel.startswith("memory/"):
+            consumed.add(rel)
+    for rel, path in domain.items():
+        if path.suffix == ".md":
             r = read_record(path)
             validate_record(r)
-            require(rel == record_path(r) and r["id"] not in records, "Record path mismatch")
+            require(rel == record_path(r, entities) and r["id"] not in records, "Record path mismatch")
             records[r["id"]] = r
+            consumed.add(rel)
     validate_graph(entities, records)
-    for rel, path in paths.items():
-        if rel.startswith("sessions/"):
+    for rel, path in domain.items():
+        if rel not in consumed and "/sessions/" in rel:
             session = read(path)
             validate_session(session, entities, records)
-            require(rel == session_path(session), "Session path mismatch")
+            require(rel == session_path(session, entities), "Session path mismatch")
+            consumed.add(rel)
+        elif rel not in consumed and "/handoffs/" in rel:
+            handoff = read(path)
+            validate_handoff(handoff, entities, records)
+            require(rel == handoff_path(handoff), "Handoff path mismatch")
+            consumed.add(rel)
+    require(set(domain) == consumed, "Unrecognized hierarchy file")
     return meta, entities, records
 
-def session_path(session):
-    return f"sessions/{ident(session['chat_id'])}/{ident(session['id'])}.json"
+def session_path(session, entities):
+    key = session["activity_scope"]
+    require(key in entities, "Unknown session activity")
+    return f"{entity_base(entities[key])}/sessions/{ident(session['id'])}.json"
+
+def handoff_path(h):
+    return f"projects/{ident(h['project_id'])}/handoffs/{ident(h['id'])}.json"
+
+def validate_handoff(h, entities, records):
+    fields = {"id", "project_id", "from_scope", "to_scope", "task", "record_ids", "source_refs", "created_at"}
+    require(isinstance(h, dict) and set(h) == fields, "Invalid handoff fields")
+    ident(h["id"])
+    pid = ident(h["project_id"])
+    require("project:" + pid in entities, "Unknown handoff project")
+    source, target = h["from_scope"], h["to_scope"]
+    require(source != target, "Self handoff")
+    for key in (source,target):
+        require(key in entities and entities[key]["kind"] in ACTIVITIES and
+                entities[key].get("project_id") == pid, "Handoff must stay within project")
+    require(isinstance(h["task"], str) and h["task"].strip(), "Empty handoff task")
+    require(isinstance(h["record_ids"], list) and len(set(h["record_ids"])) == len(h["record_ids"]),
+            "Invalid handoff records")
+    for rid in h["record_ids"]:
+        require(rid in records and records[rid]["scope"] in {source, "project:" + pid}, "Unrelated handoff record")
+    require(isinstance(h["source_refs"],list) and h["source_refs"] and
+            all(isinstance(s,str) and s.strip() for s in h["source_refs"]), "Missing handoff evidence")
+    require(datetime.fromisoformat(h["created_at"].replace("Z","+00:00")).tzinfo is not None, "Missing timezone")
+
+def plan_handoff(root, h, allowed, out):
+    _, entities, records = inspect(root)
+    validate_handoff(h, entities, records)
+    require({h["from_scope"],h["to_scope"],"project:"+h["project_id"]} <= set(allowed),
+            "Handoff authorization missing")
+    visible = {r["id"] for r in load(root, [h["from_scope"], "project:"+h["project_id"]])["records"]}
+    require(set(h["record_ids"]) <= visible, "Handoff includes inactive or deleted records")
+    rel = handoff_path(h)
+    require(rel not in safe_tree(root), "Handoff exists")
+    body = encode(h).decode()
+    new_file(outside(root,out),encode({"status":"unsaved-proposal","files":{rel:body},"sha256":{rel:digest(body.encode())}}))
+    return {"status":"unsaved-proposal","path":rel}
 
 def validate_session(session, entities, records):
-    fields = {"id", "chat_id", "platform", "model", "coverage", "source_refs", "record_ids",
+    fields = {"id", "activity_scope", "platform", "model", "coverage", "source_refs", "record_ids",
               "omissions", "created_at", "base_revision", "conversation_id"}
     require(isinstance(session, dict) and set(session) == fields, "Invalid session fields")
     ident(session["id"])
-    require("chat:" + ident(session["chat_id"]) in entities, "Unknown chat")
+    key = session["activity_scope"]
+    require(key in entities and entities[key]["kind"] in ACTIVITIES, "Unknown activity")
     require(session["coverage"] in {"partial", "complete-export", "unknown"}, "Invalid coverage")
-    for key in ("platform", "model", "base_revision"):
-        require(isinstance(session[key], str) and bool(session[key].strip()), "Missing session metadata")
+    for field in ("platform", "model", "base_revision"):
+        require(isinstance(session[field], str) and bool(session[field].strip()), "Missing session metadata")
     require(session["conversation_id"] is None or isinstance(session["conversation_id"], str),
             "Invalid platform conversation ID")
     require(datetime.fromisoformat(session["created_at"].replace("Z", "+00:00")).tzinfo is not None,
             "Session timestamp needs timezone")
-    for key in ("source_refs", "record_ids", "omissions"):
-        require(isinstance(session[key], list) and all(isinstance(x, str) and x.strip() for x in session[key]),
+    for field in ("source_refs", "record_ids", "omissions"):
+        require(isinstance(session[field], list) and all(isinstance(x, str) and x.strip() for x in session[field]),
                 "Invalid session list")
     require(len(set(session["record_ids"])) == len(session["record_ids"]), "Duplicate session records")
     require(all(x in records for x in session["record_ids"]), "Missing session record")
+    require(all(records[x]["scope"] in related_scopes(key,entities) for x in session["record_ids"]),
+            "Session references unrelated records")
     if session["coverage"] == "complete-export":
         require(bool(session["source_refs"]) and not session["omissions"], "Complete export requires evidence")
 
@@ -248,22 +373,24 @@ def plan_session(root, package, allowed_scopes, revision, out):
     session = package["session"]
     require(isinstance(session, dict) and session.get("base_revision") == revision, "Base revision mismatch")
     require(bool(allowed_scopes) and all(s in entities for s in allowed_scopes), "Unknown allowed scope")
-    require("chat:" + ident(session["chat_id"]) in allowed_scopes, "Chat scope not authorized")
+    key = session["activity_scope"]
+    permitted = set(activity_scopes(key, entities, allowed_scopes))
+    require(set(allowed_scopes) <= related_scopes(key, entities), "Unrelated write scope")
     files, ids = {}, []
     for record in package["records"]:
         validate_record(record)
-        require(record["scope"] in allowed_scopes, "Scope not authorized")
+        require(record["scope"] in permitted, "Scope not authorized")
         require(record["id"] not in records, "Duplicate record ID")
         require(not any(r["scope"] == record["scope"] and r["type"] == record["type"] and
                         r["content"] == record["content"] and r["status"] == record["status"]
                         for r in records.values()), "Duplicate content")
         records[record["id"]] = record
         ids.append(record["id"])
-        files[record_path(record)] = encode_record(record).decode()
+        files[record_path(record, entities)] = encode_record(record).decode()
     require(set(session["record_ids"]) == set(ids), "Session record IDs do not match batch")
     validate_graph(entities, records)
     validate_session(session, entities, records)
-    files[session_path(session)] = encode(session).decode()
+    files[session_path(session, entities)] = encode(session).decode()
     existing = safe_tree(root)
     require(not set(files) & set(existing), "Plan would overwrite existing file")
     plan = {"schema_version": VERSION, "workspace_id": meta["workspace_id"],
@@ -279,8 +406,7 @@ def add_entity(root, entity):
     require(key not in entities, "Entity exists")
     entities[key] = entity
     validate_graph(entities, records)
-    kind, name = scope(key)
-    new_file(Path(root) / "entities" / kind / (name + ".json"), encode(entity))
+    new_file(Path(root) / entity_path(entity), encode(entity))
 
 def save(root, record):
     _, entities, records = inspect(root)
@@ -291,7 +417,7 @@ def save(root, record):
             "Duplicate content")
     records[record["id"]] = record
     validate_graph(entities, records)
-    target = Path(root) / record_path(record)
+    target = Path(root) / record_path(record, entities)
     new_file(target, encode_record(record))
     require(read_record(target) == record, "Readback failed")
 
@@ -318,6 +444,24 @@ def load(root, scopes):
     selected.sort(key=lambda r: (r["scope"], r["type"], r["id"]))
     return {"workspace_id": meta["workspace_id"], "scopes": list(scopes),
             "entities": [entities[s] for s in scopes], "records": selected}
+
+def hierarchy(root):
+    meta, entities, _ = inspect(root)
+    projects = {}
+    standalone = []
+    for k,e in sorted(entities.items()):
+        if e["kind"] == "project":
+            projects[e["id"]] = {"scope":k, "name":e["name"], "path":entity_base(e), "members":[]}
+    for k,e in sorted(entities.items()):
+        if e["kind"] in ACTIVITIES:
+            entry = {"scope":k,"name":e["name"],"path":entity_base(e),"memory_profile":profile(e)}
+            parent = e.get("project_id")
+            if parent is None:
+                standalone.append(entry)
+            else:
+                projects[parent]["members"].append(entry)
+    return {"workspace_id":meta["workspace_id"],"projects":projects,"standalone":standalone,
+            "global_entities":[k for k,e in sorted(entities.items()) if e["kind"] not in set(ACTIVITIES)|{"project"}]}
 
 def recall(root, scopes, query, budget):
     """Bounded task retrieval. Core records are never silently truncated."""
@@ -449,19 +593,23 @@ def restore_snapshot(archive, destination):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
-    for cmd in ("init", "entity", "save", "audit", "load", "recover", "backup", "verify", "plan-session", "restore-snapshot", "recall"):
+    for cmd in ("init", "entity", "save", "audit", "load", "recover", "backup", "verify", "plan-session", "restore-snapshot", "recall", "tree", "recover-project", "recover-activity", "plan-handoff", "profile"):
         p = sub.add_parser(cmd)
         p.add_argument("root")
         if cmd == "init":
             p.add_argument("--id", required=True)
-        if cmd in {"entity", "save", "plan-session"}:
+        if cmd in {"entity", "save", "plan-session", "plan-handoff"}:
             p.add_argument("input")
-        if cmd in {"load", "recover", "plan-session", "recall"}:
+        if cmd in {"load", "recover", "plan-session", "recall", "recover-project", "recover-activity", "plan-handoff"}:
             p.add_argument("--scope", action="append", required=True)
-        if cmd in {"recover", "backup", "plan-session", "restore-snapshot"}:
+        if cmd in {"recover", "backup", "plan-session", "restore-snapshot", "recover-project", "recover-activity", "plan-handoff"}:
             p.add_argument("--out", required=True)
         if cmd == "plan-session":
             p.add_argument("--revision", required=True)
+        if cmd == "recover-project":
+            p.add_argument("--project", required=True)
+        if cmd in {"recover-activity", "profile"}:
+            p.add_argument("--activity", required=True)
         if cmd == "recall":
             p.add_argument("--query", required=True)
             p.add_argument("--budget-chars", type=int, default=16000)
@@ -483,6 +631,24 @@ def main(argv=None):
             result = load(args.root, args.scope)
         elif args.cmd == "recall":
             result = recall(args.root, args.scope, args.query, args.budget_chars)
+        elif args.cmd == "tree":
+            result = hierarchy(args.root)
+        elif args.cmd == "profile":
+            _, entities, _ = inspect(args.root)
+            p = profile(entities[args.activity])
+            result = {"profile":p, **PROFILE_RULES[p]}
+        elif args.cmd == "recover-project":
+            _, entities, _ = inspect(args.root)
+            scopes = project_scopes(args.project, entities, args.scope)
+            recover(args.root, scopes, args.out)
+            result = {"generated":args.out,"scopes":scopes}
+        elif args.cmd == "recover-activity":
+            _, entities, _ = inspect(args.root)
+            scopes = activity_scopes(args.activity, entities, args.scope)
+            recover(args.root, scopes, args.out)
+            result = {"generated":args.out,"scopes":scopes}
+        elif args.cmd == "plan-handoff":
+            result = plan_handoff(args.root, read(Path(args.input)), args.scope, args.out)
         elif args.cmd == "recover":
             recover(args.root, args.scope, args.out)
             result = {"generated": args.out}

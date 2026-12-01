@@ -93,14 +93,14 @@ class MemoryTests(unittest.TestCase):
         z = self.base / "tampered.zip"
         with zipfile.ZipFile(z, "w") as f:
             f.writestr("workspace.json", "{}")
-            f.writestr("manifest.json", json.dumps({"schema_version":"2.0","files":{"workspace.json":"wrong"}}))
+            f.writestr("manifest.json", json.dumps({"schema_version":"3.0","files":{"workspace.json":"wrong"}}))
         with self.assertRaises(ValueError):
             m.verify(z)
 
     def test_markdown_tree(self):
         record = self.record(content="Line one\n\n# Markdown\nPersian: آزمون")
         m.save(self.root, record)
-        path = self.root / "memory/chat/chat-a/record-a.md"
+        path = self.root / "standalone/chats/chat-a/memory/state/record-a.md"
         self.assertEqual(m.read_record(path), record)
         self.assertIn("# Markdown", path.read_text())
 
@@ -112,7 +112,7 @@ class MemoryTests(unittest.TestCase):
 
     def test_session_plan(self):
         record = self.record()
-        session = {"id":"session-a","chat_id":"chat-a","platform":"synthetic","model":"unknown",
+        session = {"id":"session-a","activity_scope":"chat:chat-a","platform":"synthetic","model":"unknown",
                    "coverage":"partial","source_refs":["fixture"],"record_ids":["record-a"],
                    "omissions":["unavailable history"],"created_at":"2026-01-01T00:00:00Z",
                    "base_revision":"abc","conversation_id":None}
@@ -159,6 +159,101 @@ class MemoryTests(unittest.TestCase):
         (self.root / ".env").write_text("synthetic-not-a-secret")
         with self.assertRaises(ValueError):
             m.backup(self.root,self.base / "unsafe-backup.zip")
+
+    def setup_projects(self):
+        for pid in ("p-one","p-two"):
+            m.add_entity(self.root,{"id":pid,"kind":"project","name":pid,"links":[]})
+        for kind, name, pid in (("chat","design","p-one"),("work","research","p-one"),
+                                 ("codex","build","p-one"),("chat","other","p-two")):
+            m.add_entity(self.root,{"id":name,"kind":kind,"name":name,"links":[],"project_id":pid})
+
+    def test_project_tree(self):
+        self.setup_projects()
+        tree=m.hierarchy(self.root)
+        self.assertEqual(len(tree["projects"]["p-one"]["members"]),3)
+        self.assertEqual(len(tree["standalone"]),2)
+        self.assertTrue((self.root/"projects/p-one/work/research/entity.json").exists())
+        self.assertTrue((self.root/"projects/p-one/codex/build/entity.json").exists())
+        m.save(self.root,self.record(scope="project:p-one"))
+        self.assertTrue((self.root/"projects/p-one/memory/state/record-a.md").exists())
+
+    def test_profiles(self):
+        self.setup_projects()
+        _,entities,_=m.inspect(self.root)
+        self.assertEqual(m.profile(entities["chat:design"]),"full")
+        self.assertEqual(m.profile(entities["work:research"]),"outcome")
+        self.assertEqual(m.profile(entities["codex:build"]),"technical")
+        m.add_entity(self.root,{"id":"full-work","kind":"work","name":"Synthetic","links":[],
+                               "project_id":"p-one","memory_profile":"full"})
+        self.assertEqual(m.profile(m.inspect(self.root)[1]["work:full-work"]),"full")
+
+    def test_missing_parent(self):
+        with self.assertRaises(ValueError):
+            m.add_entity(self.root,{"id":"orphan","kind":"work","name":"Orphan","links":[],"project_id":"absent"})
+
+    def test_project_isolation(self):
+        self.setup_projects()
+        _,e,_=m.inspect(self.root)
+        permitted=m.activity_scopes("chat:design",e,list(e))
+        self.assertEqual(set(permitted),{"chat:design","project:p-one"})
+        with self.assertRaises(ValueError):
+            m.add_entity(self.root,{"id":"bad","kind":"chat","name":"Bad","links":["project:p-two"],"project_id":"p-one"})
+
+    def test_recovery_scope(self):
+        self.setup_projects()
+        _,e,_=m.inspect(self.root)
+        with self.assertRaises(ValueError):
+            m.project_scopes("p-one",e,["project:p-one","chat:design"])
+        scopes=m.project_scopes("p-one",e,list(e))
+        self.assertEqual(set(scopes),{"project:p-one","chat:design","work:research","codex:build"})
+        m.save(self.root,self.record(scope="chat:other",content="Other project secret"))
+        m.save(self.root,self.record(id="project-fact",scope="project:p-one",content="Shared constraint"))
+        out=self.base/"one-project.md"
+        m.recover(self.root,scopes,out)
+        self.assertIn("Shared constraint",out.read_text())
+        self.assertNotIn("Other project secret",out.read_text())
+
+    def test_activity_session_routing(self):
+        self.setup_projects()
+        r=self.record(scope="work:research")
+        s={"id":"work-session","activity_scope":"work:research","platform":"synthetic","model":"unknown",
+           "coverage":"partial","source_refs":["fixture"],"record_ids":["record-a"],"omissions":[],
+           "created_at":"2026-01-01T00:00:00Z","base_revision":"abc","conversation_id":None}
+        p={"session":s,"records":[r]}
+        out=self.base/"plan.json"
+        with self.assertRaises(ValueError):
+            m.plan_session(self.root,p,["work:research","chat:other"],"abc",out)
+        m.plan_session(self.root,p,["work:research","project:p-one"],"abc",out)
+        plan=json.loads(out.read_text())
+        self.assertIn("projects/p-one/work/research/sessions/work-session.json",plan["files"])
+        for rel, body in plan["files"].items():
+            m.new_file(self.root/rel,body.encode())
+        m.inspect(self.root)
+
+    def test_handoff(self):
+        self.setup_projects()
+        m.save(self.root,self.record(scope="chat:design"))
+        h={"id":"handoff-one","project_id":"p-one","from_scope":"chat:design","to_scope":"codex:build",
+           "task":"Implement synthetic requirement","record_ids":["record-a"],"source_refs":["fixture"],
+           "created_at":"2026-01-01T00:00:00Z"}
+        out=self.base/"handoff.json"
+        with self.assertRaises(ValueError):
+            m.plan_handoff(self.root,{**h,"to_scope":"chat:other"},["chat:design","chat:other","project:p-one"],out)
+        m.plan_handoff(self.root,h,["chat:design","codex:build","project:p-one"],out)
+        plan=json.loads(out.read_text())
+        for rel, body in plan["files"].items():
+            m.new_file(self.root/rel,body.encode())
+        m.inspect(self.root)
+        self.assertEqual(m.load(self.root,["codex:build"])["records"],[])
+
+    def test_wrong_hierarchy_path(self):
+        self.setup_projects()
+        source=self.root/"projects/p-one/work/research/entity.json"
+        target=self.root/"projects/p-two/work/research/entity.json"
+        target.parent.mkdir(parents=True)
+        source.rename(target)
+        with self.assertRaises(ValueError):
+            m.inspect(self.root)
 
 if __name__ == "__main__":
     unittest.main()

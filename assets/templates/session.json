@@ -1,6 +1,6 @@
 {
   "id": "session-example",
-  "chat_id": "demo-chat",
+  "activity_scope": "chat:demo-chat",
   "platform": "unknown",
   "model": "unknown",
   "coverage": "partial",

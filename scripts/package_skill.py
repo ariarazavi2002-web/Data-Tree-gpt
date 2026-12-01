@@ -8,8 +8,8 @@ FILES = ("SKILL.md","README.md","SECURITY.md","CHANGELOG.md",
          "references/architecture.md","references/storage.md","references/initialize.md",
          "references/load.md","references/save.md","references/recovery.md","references/audit.md",
          "references/cli.md","references/acceptance.md","references/research-notes.md",
-         "references/github-adapter.md","references/archive-adapter.md","references/compatibility.md","references/commands.md",
-         "assets/schemas/record.schema.json","assets/templates/session.json","assets/templates/entity.json","assets/templates/recovery-test.json",
+         "references/github-adapter.md","references/archive-adapter.md","references/compatibility.md","references/commands.md","references/hierarchy.md","references/memory-profiles.md","references/handoffs.md",
+         "assets/schemas/record.schema.json","assets/templates/session.json","assets/templates/entity.json","assets/templates/recovery-test.json","assets/templates/project.json","assets/templates/activity.json","assets/templates/handoff.json","assets/schemas/entity.schema.json",
          "examples/chat.json","examples/record.json","scripts/memory.py","scripts/package_skill.py")
 
 def main():

@@ -1,11 +1,14 @@
 # Changelog
 
+## 0.3.0-alpha
+- Schema 3: physical project and standalone activity hierarchy, explicit parent validation.
+- Chat, Work and Codex entities with configurable full/outcome/technical preservation profiles.
+- Scope-aware session planning, project and individual recovery, derived tree and handoff proposals.
+- Updated templates, schemas, README, protocols and synthetic tests.
+- No real workspace migration, native installation, live archive integration or behavioral certification.
+
 ## 0.2.0-alpha
-- Canonical Markdown memory tree, schema v2 (no live migration attempted).
-- Session batch proposal, explicit scopes and pinned revision.
-- Snapshot restoration into a new directory and protected-target supersession checks.
-- GitHub and archive host adapter contracts; portable skill packaging and CI.
-- Live platform integration and cross-account behavioral evaluation remain unverified.
+- Markdown records, session planning, recovery, backup/restore, bounded recall, adapter protocols and packaging.
 
 ## 0.1.0-alpha
-- Initial skill, storage protocol, reference CLI and synthetic tests.
+- Initial reusable skill and local reference CLI.

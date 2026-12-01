@@ -1,0 +1,12 @@
+{
+  "id": "demo-handoff",
+  "project_id": "demo-project",
+  "from_scope": "chat:demo-chat",
+  "to_scope": "codex:demo-codex",
+  "task": "Synthetic task",
+  "record_ids": [],
+  "source_refs": [
+    "synthetic fixture"
+  ],
+  "created_at": "2026-01-01T00:00:00Z"
+}
