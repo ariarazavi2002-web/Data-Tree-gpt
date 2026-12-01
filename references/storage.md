@@ -1,20 +1,9 @@
-# Storage contract v2
+# Storage contract v3
 
-Workspace layout (all paths relative to a separate private root):
-- workspace.json: schema_version, workspace_id, skill_version, purpose
-- entities/{user,agent,project,chat,shared,environment}/{id}.json: metadata, linked entity IDs, authorized scope.
-- memory/{kind}/{owner-id}/{record-id}.md: immutable evidence-backed memory record.
-- sessions/{chat-id}/{session-id}.json: coverage, platform binding, source references and record IDs.
-- proposals/: pending or conflicting changes (not active context).
-- archive-index/: external archive identifiers and checksums.
-- recovery/: derived exports, preferably outside the live tree.
+Workspace manifest workspace.json contains schema_version "3.0", workspace_id, skill_version and purpose "memory-workspace". See hierarchy.md for canonical physical paths. Entity metadata is JSON; memory is UTF-8 Markdown with one JSON object between delimiter lines --- followed by the Markdown content. JSON is a YAML-compatible subset. Do not keep duplicate canonical copies. IDs match ^[a-z0-9][a-z0-9-]{0,79}$ and scope is kind:id. Kinds: user, agent, project, chat, work, codex, shared, environment.
 
-Markdown records are canonical: UTF-8 text with a JSON object between delimiter lines `---` (JSON is a YAML-compatible subset), followed by the Markdown content. JSON metadata files describe entities, sessions and manifests. Never maintain competing authoritative copies. This v2 layout replaces the unpublished v1 JSON-record prototype; do not silently import older workspaces. Entity references use "kind:id". IDs match ^[a-z0-9][a-z0-9-]{0,79}$.
+Entity: id, kind, name, links; activities optionally project_id and memory_profile. Session: id, activity_scope, platform, model, coverage, source_refs, record_ids, omissions, created_at, base_revision, conversation_id. Session records must belong to activity or its authorized related scopes. See templates and schema.
 
-Record fields: id, scope (entity reference), type (identity, instruction, knowledge, correction, decision, experience, state, task, environment), content, created_at, verification (user_confirmed, source_verified, unverified), status (active, proposed, conflicted, superseded, deleted), sources (nonempty list of references or explicit unknown marker), supersedes (record IDs). Active records require verified evidence; proposed or conflicted records are never loaded as active knowledge. Supersession is append-only: a newer active verified record lists prior records; old records are retained but excluded from active view. Deletion markers are handled conservatively: exclude affected data from recovery; physical deletion needs separate approval.
+Record: id, scope, type (identity, instruction, knowledge, correction, decision, experience, state, task, environment), content, created_at, verification (user_confirmed, source_verified, unverified), status (active, proposed, conflicted, superseded, deleted), sources (nonempty), supersedes. Active records require verified evidence; protected identity/instruction changes require explicit user approval. Corrections append new records and reference old IDs; never silently overwrite. Conflicted/proposed/superseded/deleted records excluded from active context. Deletion markers do not physically erase Git history.
 
-Canonical source identity can be an export ID, message ID, document path/hash, or an explicitly labeled user statement with timestamp. Never invent unavailable IDs. Store dates in ISO 8601. Use stable IDs, not personal names in paths. Avoid duplicates. Preserve original evidence in an external archive if authorized.
-
-GitHub writes: resolve exact private repo and branch; inspect manifest and current head. Read current files. Construct a complete proposed patch; require approval for identity, instruction, deletion, permissions and conflicts. Use one tree/commit with expected head and non-forced ref update; abort on mismatch. Read back exact revision. On unsupported atomic writes, use a review branch or manual proposal, never pretend partial writes are atomic. Local CLI is single-writer; no concurrent modification guarantee. Commit local changes with Git separately.
-
-No credentials or personal data in the skill repo. Never overwrite a workspace with a fresh initializer.
+GitHub: resolve exact authorized private repo and branch, manifest and head; prepare complete file set and review approvals. Use one tree/commit with expected head and non-forced update; read back exact revision. Unsupported atomic writes use review branch or unsaved proposal. Local CLI is single-writer. Never invent missing source IDs or full coverage. Raw evidence is separate and optional only with authorization; no credentials or personal data in skill repository. Schema 2 is incompatible with schema 3; no automatic migration.
