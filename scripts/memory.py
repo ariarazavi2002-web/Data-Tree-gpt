@@ -349,14 +349,14 @@ def validate_session(session, entities, records):
     key = session["activity_scope"]
     require(key in entities and entities[key]["kind"] in ACTIVITIES, "Unknown activity")
     require(session["coverage"] in {"partial", "complete-export", "unknown"}, "Invalid coverage")
-    for key in ("platform", "model", "base_revision"):
-        require(isinstance(session[key], str) and bool(session[key].strip()), "Missing session metadata")
+    for field in ("platform", "model", "base_revision"):
+        require(isinstance(session[field], str) and bool(session[field].strip()), "Missing session metadata")
     require(session["conversation_id"] is None or isinstance(session["conversation_id"], str),
             "Invalid platform conversation ID")
     require(datetime.fromisoformat(session["created_at"].replace("Z", "+00:00")).tzinfo is not None,
             "Session timestamp needs timezone")
-    for key in ("source_refs", "record_ids", "omissions"):
-        require(isinstance(session[key], list) and all(isinstance(x, str) and x.strip() for x in session[key]),
+    for field in ("source_refs", "record_ids", "omissions"):
+        require(isinstance(session[field], list) and all(isinstance(x, str) and x.strip() for x in session[field]),
                 "Invalid session list")
     require(len(set(session["record_ids"])) == len(session["record_ids"]), "Duplicate session records")
     require(all(x in records for x in session["record_ids"]), "Missing session record")
