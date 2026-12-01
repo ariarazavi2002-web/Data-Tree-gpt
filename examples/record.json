@@ -1,0 +1,13 @@
+{
+  "id": "demo-record",
+  "scope": "chat:demo-chat",
+  "type": "state",
+  "content": "Synthetic task: review a fictional document.",
+  "created_at": "2026-01-01T00:00:00Z",
+  "verification": "user_confirmed",
+  "status": "active",
+  "sources": [
+    "synthetic fixture"
+  ],
+  "supersedes": []
+}

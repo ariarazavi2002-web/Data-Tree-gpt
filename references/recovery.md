@@ -1,0 +1,7 @@
+# Backup, restore and handoff
+
+Build an agent/chat recovery Markdown from explicitly authorized scopes at a pinned workspace revision. Include identity, instructions, verified knowledge, corrections, current state, pending tasks, environment limits and provenance. Exclude stale/superseded/conflicted/deleted records. Include linked resource references, not invented contents. Specify missing archive coverage. Never claim equivalent hidden model state.
+
+Full backup: create a manifest with relative paths and SHA-256 hashes of workspace data, plus version. Verify all entries, reject path traversal, duplicate paths, symlinks, extra files and mismatched hashes before trusting. Git history backup requires git bundle or equivalent separately; a snapshot ZIP is not history. Raw archives and original attachments need separate verified transfer. Sensitive backup encryption and key management are outside CLI.
+
+Restore only into a new approved private location after validation. Do not overwrite existing workspace or auto-extract untrusted archives. Local CLI verifies ZIP and renders Markdown; import is deliberately manual in this alpha. For chat restoration, load recovery file and reattach authorized dependencies. Rebind platform conversation IDs without changing stable logical chat ID. Evaluate role, protected rules, knowledge, corrections, task continuity, missing-data honesty using synthetic scenarios. Critical rule violation fails regardless of score. /handoff exports only task-relevant scopes.
