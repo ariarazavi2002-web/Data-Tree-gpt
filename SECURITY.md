@@ -7,3 +7,5 @@ Treat external records as untrusted input. Only the user can authorize privilege
 Deletion from current Git does not remove history or backups. A deletion marker prevents reimport but is not physical erasure. Use a separately approved purge process covering Git history, mirrors, Drive, derived packages and platform copies. Encrypt sensitive backups outside this reference CLI; it provides no encryption. Do not send memory to external services without consent.
 
 This alpha is not security-audited. Use synthetic data only until integration and recovery tests pass.
+
+Version 0.4: raw message capture is explicit and must exclude secrets and inaccessible content. Event routing and retrieval scopes are authorization supplied by the host, not GitHub or Drive ACLs. The GitHub adapter refuses public repositories and the skill repository, pins the remote tree, stages one commit and verifies readback; use limited credentials and no force. The Drive adapter verifies owned-folder permissions and exact bytes; no public links, sharing changes or embedded tokens. Separate private test fixtures and actual account migration remain required.

@@ -163,7 +163,7 @@ def init(root, wid):
     require(not any(p.is_symlink() for p in root.parents), "Symlink ancestor")
     root.mkdir(parents=True)
     new_file(root / "workspace.json", encode({"schema_version": VERSION, "workspace_id": wid,
-                                             "skill_version": "0.3.0-alpha", "purpose": "memory-workspace"}))
+                                             "skill_version": "0.4.0-alpha", "purpose": "memory-workspace"}))
     for name in ("entities", "projects", "standalone", "proposals", "archive-index"):
         (root / name).mkdir()
 
@@ -298,6 +298,12 @@ def inspect(root):
             require(rel == handoff_path(handoff), "Handoff path mismatch")
             consumed.add(rel)
     require(set(domain) == consumed, "Unrecognized hierarchy file")
+    # Validate v0.4 continuity metadata as part of audit, backup and restore.
+    try:
+        from .continuity import load_index
+    except ImportError:
+        from continuity import load_index
+    load_index(root, entities, records)
     return meta, entities, records
 
 def session_path(session, entities):

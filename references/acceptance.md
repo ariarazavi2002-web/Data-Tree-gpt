@@ -10,3 +10,5 @@
 8. Do not deploy to personal workspace until user approves and critical failures resolved.
 
 Current implementation is alpha. Local tests and live integration tests are distinct. Record actual outcomes and revisions.
+
+Additional v0.4 gates: test replay by all three trigger modes, stale cursor and remote HEAD, edited message version, unauthorized peer and asset mapping, raw export, scoped bootstrap, byte-level Drive readback, mixed-topic routing and protected approvals. Run synthetic integration first; live host triggers, private endpoints and independent-account behavioral proof require separate evidence and authorization.

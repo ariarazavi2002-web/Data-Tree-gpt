@@ -5,7 +5,7 @@ description: Manage portable AI identity, memory, project and chat continuity. U
 
 # Data Tree GPT
 
-Version 0.3.0-alpha. Read only the relevant reference before acting.
+Version 0.4.0-alpha. Read only the relevant reference before acting.
 
 ## Non-negotiable boundaries
 - This skill repository is code only. Never write user memory, conversations, credentials or real assets into it.
@@ -23,6 +23,8 @@ Version 0.3.0-alpha. Read only the relevant reference before acting.
 | /save, /checkpoint, /learn | references/save.md |
 | /backup, /restore, /handoff | references/recovery.md |
 | /audit, /status, /diff | references/audit.md |
+
+For the v0.4 incremental capture, sync triggers, scoped bootstrap, private GitHub and Drive adapters, read references/continuity.md. Do not assume a live trigger exists.
 
 Read references/commands.md for operation receipts and references/storage.md for every write. For GitHub or archive actions also read references/github-adapter.md or references/archive-adapter.md. For portable recovery use references/recovery.md. Read SECURITY.md before first use. For local execution see references/cli.md.
 
