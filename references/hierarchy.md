@@ -7,6 +7,7 @@ Path rules:
 - projects/<project>/{chats,work,codex}/<activity>/entity.json
 - standalone/{chats,work,codex}/<activity>/entity.json
 - <entity-base>/memory/<record-type>/<record-id>.md
+- entities/agent/<agent>/skills/<skill>/<optional-topic-folders>/<leaf>.md for knowledge records whose ID is `skill--<skill>--<topic>--<leaf>`. Each segment is a lowercase stable ID; depth is variable. At least a skill and leaf are required. No empty folders or duplicate canonical leaf copies. The full record ID and scope still govern recall, sync, backup and recovery.
 - <activity-base>/sessions/<session-id>.json
 - projects/<project>/handoffs/<handoff-id>.json
 

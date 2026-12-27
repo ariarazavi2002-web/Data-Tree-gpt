@@ -1,10 +1,14 @@
 # Data Tree GPT
 
-A reusable agent skill for portable AI identity, memory, project context and continuity. **Version 0.3.0-alpha — experimental.** This repository contains only generic instructions, executable code, schemas, templates and synthetic tests. It is not a personal memory workspace.
+A reusable agent skill for portable AI identity, memory, project context and continuity. **Version 0.4.0-alpha — experimental.** This repository contains only generic instructions, executable code, schemas, templates and synthetic tests. It is not a personal memory workspace.
 
 ## Why
 
 Keep the context of a conversation independent of its platform account. Preserve identity, training, corrections, decisions, project constraints and unfinished work; reconstruct relevant context without rereading every transcript. Preserve raw evidence separately when authorized and available. No hidden model state, automatic conversation capture or identical behavior is promised.
+
+## New in 0.4 alpha
+
+The continuity engine adds incremental event intake with idempotent replay and cursor validation, explicit cross-topic routing, asset indexing, scoped bootstrap and raw history export, a private GitHub object API adapter, and a private Drive archive adapter. Manual, scheduled and live **host triggers** share one batch format. Actual host hooks and independent-account behavior remain unverified. Read [continuity v0.4](references/continuity.md) before using the new operations. Use synthetic data until private end-to-end release gates pass.
 
 ## Architecture
 

@@ -67,7 +67,18 @@ def entity_path(e):
 
 def record_path(record, entities):
     require(record["scope"] in entities, "Unknown record owner")
-    return f"{entity_base(entities[record['scope']])}/memory/{record['type']}/{ident(record['id'])}.md"
+    rid = ident(record["id"])
+    entity = entities[record["scope"]]
+    if rid.startswith("skill--"):
+        require(entity["kind"] == "agent" and record["type"] == "knowledge",
+                "Skill paths are reserved for agent knowledge")
+        parts = rid.split("--")[1:]
+        require(len(parts) >= 2, "Skill ID requires a skill and leaf")
+        for part in parts:
+            ident(part)
+            require("--" not in part, "Invalid skill path segment")
+        return entity_base(entity) + "/skills/" + "/".join(parts) + ".md"
+    return f"{entity_base(entity)}/memory/{record['type']}/{rid}.md"
 
 def profile(e):
     require(e["kind"] in ACTIVITIES, "Not an activity")
@@ -163,7 +174,7 @@ def init(root, wid):
     require(not any(p.is_symlink() for p in root.parents), "Symlink ancestor")
     root.mkdir(parents=True)
     new_file(root / "workspace.json", encode({"schema_version": VERSION, "workspace_id": wid,
-                                             "skill_version": "0.3.0-alpha", "purpose": "memory-workspace"}))
+                                             "skill_version": "0.4.0-alpha", "purpose": "memory-workspace"}))
     for name in ("entities", "projects", "standalone", "proposals", "archive-index"):
         (root / name).mkdir()
 
@@ -298,6 +309,12 @@ def inspect(root):
             require(rel == handoff_path(handoff), "Handoff path mismatch")
             consumed.add(rel)
     require(set(domain) == consumed, "Unrecognized hierarchy file")
+    # Validate v0.4 continuity metadata as part of audit, backup and restore.
+    try:
+        from .continuity import load_index
+    except ImportError:
+        from continuity import load_index
+    load_index(root, entities, records)
     return meta, entities, records
 
 def session_path(session, entities):
