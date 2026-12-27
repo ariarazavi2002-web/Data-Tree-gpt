@@ -67,7 +67,18 @@ def entity_path(e):
 
 def record_path(record, entities):
     require(record["scope"] in entities, "Unknown record owner")
-    return f"{entity_base(entities[record['scope']])}/memory/{record['type']}/{ident(record['id'])}.md"
+    rid = ident(record["id"])
+    entity = entities[record["scope"]]
+    if rid.startswith("skill--"):
+        require(entity["kind"] == "agent" and record["type"] == "knowledge",
+                "Skill paths are reserved for agent knowledge")
+        parts = rid.split("--")[1:]
+        require(len(parts) >= 2, "Skill ID requires a skill and leaf")
+        for part in parts:
+            ident(part)
+            require("--" not in part, "Invalid skill path segment")
+        return entity_base(entity) + "/skills/" + "/".join(parts) + ".md"
+    return f"{entity_base(entity)}/memory/{record['type']}/{rid}.md"
 
 def profile(e):
     require(e["kind"] in ACTIVITIES, "Not an activity")

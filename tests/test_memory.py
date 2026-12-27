@@ -22,6 +22,35 @@ class MemoryTests(unittest.TestCase):
         r.update(kw)
         return r
 
+    def test_skill_tree_roundtrip(self):
+        m.add_entity(self.root, {"id":"agent-a","kind":"agent","name":"Synthetic agent","links":[]})
+        r = self.record(id="skill--design--ui--typography", scope="agent:agent-a",
+                        type="knowledge", content="Typography practice", verification="source_verified")
+        m.save(self.root, r)
+        path = self.root / "entities/agent/agent-a/skills/design/ui/typography.md"
+        self.assertEqual(m.read_record(path), r)
+        self.assertEqual(m.load(self.root, ["agent:agent-a"])["records"], [r])
+        self.assertEqual(m.load(self.root, ["chat:chat-b"])["records"], [])
+        out = self.base / "skill-recover.md"
+        m.recover(self.root, ["agent:agent-a"], out)
+        self.assertIn("Typography practice", out.read_text())
+        z = self.base / "skill.zip"
+        m.backup(self.root, z)
+        restored = self.base / "restored-skill"
+        m.restore_snapshot(z, restored)
+        self.assertEqual(m.load(restored, ["agent:agent-a"])["records"], [r])
+
+    def test_skill_path_rejected_for_wrong_owner_or_type(self):
+        m.add_entity(self.root, {"id":"agent-a","kind":"agent","name":"Synthetic agent","links":[]})
+        for args in [
+            {"scope":"chat:chat-a","type":"knowledge","id":"skill--design--rules"},
+            {"scope":"agent:agent-a","type":"instruction","id":"skill--design--rules"},
+            {"scope":"agent:agent-a","type":"knowledge","id":"skill--design"},
+            {"scope":"agent:agent-a","type":"knowledge","id":"skill--design----rules"},
+        ]:
+            with self.assertRaises(ValueError):
+                m.save(self.root, self.record(**args))
+
     def test_roundtrip(self):
         m.save(self.root, self.record())
         self.assertEqual(m.load(self.root, ["chat:chat-a"])["records"], [self.record()])
